@@ -1,0 +1,52 @@
+%% Image segmentation using marker-controlled watershed
+clc; clear; close all;
+
+% 1. Read image
+I = imread('coins.png');          % replace with your image
+if size(I,3) == 3
+    Igray = rgb2gray(I);
+else
+    Igray = I;
+end
+
+% 2. Gradient magnitude (watershed works on edges/ridges)
+hy = fspecial('sobel');
+hx = hy';
+Iy = imfilter(double(Igray), hy, 'replicate');
+Ix = imfilter(double(Igray), hx, 'replicate');
+gradmag = sqrt(Ix.^2 + Iy.^2);
+
+% 3. Foreground markers (inside objects)
+se = strel('disk', 5);
+Io  = imopen(Igray, se);
+Iobr = imreconstruct(Io, Igray);          % opening-by-reconstruction
+Ioc = imclose(Iobr, se);
+Iobrd = imdilate(Iobr, se);
+Iobrcbr = imreconstruct(imcomplement(Iobrd), imcomplement(Iobr));
+Iobrcbr = imcomplement(Iobrcbr);          % closing-by-reconstruction
+fgm = imregionalmax(Iobrcbr);
+fgm = imclose(fgm, strel(ones(3,3)));
+fgm = imerode(fgm, strel(ones(3,3)));
+fgm = bwareaopen(fgm, 20);
+
+% 4. Background markers
+bw = imbinarize(Iobrcbr);                 % Otsu threshold
+D = bwdist(bw);
+DL = watershed(D);
+bgm = (DL == 0);                          % watershed ridge lines
+
+% 5. Modify gradient so minima occur only at markers
+gradmag2 = imimposemin(gradmag, bgm | fgm);
+
+% 6. Watershed transform
+L = watershed(gradmag2);
+
+% 7. Visualization
+Ioverlay = Igray;
+Ioverlay(imdilate(L == 0, ones(3,3)) | bgm | fgm) = 255;
+
+Lrgb = label2rgb(L, 'jet', 'w', 'shuffle');
+
+figure;
+subplot(2,3,1); imshow(Igray);      title('Original');
+subplot(2,3,2); imshow(gradmag, []); title('Gradient magnitud
